@@ -1,0 +1,56 @@
+# Miroir automatique vers l'organisation EFYL-GmbH.
+#
+# A chaque push (branches et tags) ou suppression de branche dans ce depot,
+# toutes les branches et tous les tags sont recopies dans EFYL-GmbH/<meme nom>.
+# Une synchro de rattrapage tourne aussi toutes les 6 heures.
+#
+# Synchro a sens unique : tout ce qui est modifie directement dans la copie
+# EFYL est ecrase a la synchro suivante. On travaille uniquement ici.
+#
+# Secret requis dans CE depot : EFYL_MIRROR_TOKEN
+#   token GitHub "fine-grained", proprietaire EFYL-GmbH, limite aux copies,
+#   permissions Contents + Workflows en lecture/ecriture.
+name: Miroir vers EFYL-GmbH
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  delete:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miroir-efyl
+  cancel-in-progress: false
+
+jobs:
+  miroir:
+    # Ne tourne que dans l'original, jamais dans la copie EFYL
+    if: github.repository_owner == 'fotouni20x0fr-max'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer tout l'historique (branches et tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pousser vers EFYL-GmbH
+        env:
+          TOKEN: ${{ secrets.EFYL_MIRROR_TOKEN }}
+          CIBLE: EFYL-GmbH/${{ github.event.repository.name }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::Secret EFYL_MIRROR_TOKEN absent : synchro ignoree."
+            exit 0
+          fi
+          git remote set-head origin -d 2>/dev/null || true
+          git push --prune "https://x-access-token:${TOKEN}@github.com/${CIBLE}.git" \
+            "+refs/remotes/origin/*:refs/heads/*" \
+            "+refs/tags/*:refs/tags/*"
+          echo "Synchro terminee vers ${CIBLE}"
